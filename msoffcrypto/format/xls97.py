@@ -493,9 +493,10 @@ class Xls97File(base.BaseOfficeFile):
         (size,) = unpack("<H", workbook.data.read(2))
         workbook.data.read(size)  # Skip BOF
 
-        num, size = workbook.skip_to(
-            recordNameNum["FilePass"]
-        )  # Skip to FilePass; TODO: Raise exception if not encrypted
+        if not workbook.has_record(recordNameNum["FilePass"]):
+            raise exceptions.DecryptionError("Unencrypted document")
+
+        _, size = workbook.skip_to(recordNameNum["FilePass"])
 
         # FilePass: https://msdn.microsoft.com/en-us/library/dd952596(v=office.12).aspx
         # If this record exists, the workbook MUST be encrypted.
