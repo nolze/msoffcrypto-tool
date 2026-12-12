@@ -1,5 +1,6 @@
 """Check that malformed Office files raise ParseError."""
 
+import binascii
 import io
 import unittest
 from os.path import dirname, join
@@ -37,6 +38,21 @@ class MalformedFileTest(unittest.TestCase):
         with self.assertRaises(exceptions.ParseError) as error:
             OfficeFile(io.BytesIO(data[:-256]))
         self.assertIsInstance(error.exception.__cause__, ExpatError)
+
+    def test_invalid_agile_fields(self):
+        with open(join(DATA_DIR, "example_password.xlsx"), "rb") as file_handle:
+            data = file_handle.read()
+        # Keep the stream length unchanged when editing XML inside the OLE file.
+        for old, new, cause in (
+            (b"<keyData ", b"<badData ", IndexError),
+            (b'blockSize="16"', b'blockSize="xx"', ValueError),
+            (b'=="/>', b'!!"/>', binascii.Error),
+        ):
+            with self.subTest(field=old):
+                self.assertIn(old, data)
+                with self.assertRaises(exceptions.ParseError) as error:
+                    OfficeFile(io.BytesIO(data.replace(old, new, 1)))
+                self.assertIsInstance(error.exception.__cause__, cause)
 
 
 if __name__ == "__main__":

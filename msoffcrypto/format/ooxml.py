@@ -63,10 +63,15 @@ def _parseinfo_standard(ole):
 
 def _parseinfo_agile(ole):
     ole.seek(8)
+    data = ole.read()
     try:
-        xml = parseString(ole.read())
-    except ExpatError as e:
+        return _parse_agile_xml(data)
+    except (ExpatError, IndexError, ValueError) as e:
         raise exceptions.ParseError("Malformed agile EncryptionInfo XML") from e
+
+
+def _parse_agile_xml(data):
+    xml = parseString(data)
     keyDataSalt = base64.b64decode(
         xml.getElementsByTagName("keyData")[0].getAttribute("saltValue")
     )
