@@ -1,0 +1,38 @@
+import io
+import unittest
+import zipfile
+
+import olefile
+
+from msoffcrypto import OfficeFile
+from msoffcrypto.method.container.ecma376_encrypted import ECMA376Encrypted
+
+
+class EncryptedContainerTest(unittest.TestCase):
+    def test_package_at_mini_stream_cutoff(self):
+        info = b"descriptor" * 120
+        for size in (4095, 4096, 4097):
+            with self.subTest(size=size):
+                package = b"P" * size
+                output = io.BytesIO()
+                ECMA376Encrypted(package, info).write_to(output)
+                with olefile.OleFileIO(output) as ole:
+                    self.assertEqual(ole.openstream("EncryptedPackage").read(), package)
+                    self.assertEqual(ole.openstream("EncryptionInfo").read(), info)
+
+    def test_small_ooxml_round_trip(self):
+        source = io.BytesIO()
+        with zipfile.ZipFile(source, "w") as archive:
+            archive.writestr(
+                "[Content_Types].xml",
+                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+            )
+        source.seek(0)
+        encrypted = io.BytesIO()
+        OfficeFile(source).encrypt("password", encrypted)
+        encrypted.seek(0)
+        document = OfficeFile(encrypted)
+        document.load_key(password="password", verify_password=True)
+        result = io.BytesIO()
+        document.decrypt(result, verify_integrity=True)
+        self.assertEqual(result.getvalue(), source.getvalue())
