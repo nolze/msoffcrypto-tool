@@ -4,8 +4,10 @@ set -ev
 
 cd "$(dirname "$0")"
 
+python_exe=${1:-python}
+
 msoffcrypto-tool () {
-    python ../msoffcrypto "$@"
+    "$python_exe" ../msoffcrypto "$@"
 }
 
 # Decryption

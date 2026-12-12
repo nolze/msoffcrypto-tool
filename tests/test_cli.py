@@ -1,16 +1,13 @@
+import os
 import subprocess
-import unittest
+import sys
+from pathlib import Path
 
 
-class CLITest(unittest.TestCase):
-    def test_cli(self):
-        # Python 3:
-        # cp = subprocess.run("./tests/test_cli.sh", shell=True)
-        # self.assertEqual(cp.returncode, 0)
-        # For Python 2 compat:
-        returncode = subprocess.call("./tests/test_cli.sh", shell=True)
-        self.assertEqual(returncode, 0)
+def test_cli():
+    bash = "bash"
+    if sys.platform == "win32":
+        # Use Git Bash instead of the Windows Subsystem for Linux launcher.
+        bash = Path(os.environ["ProgramFiles"]) / "Git" / "bin" / "bash.exe"
 
-
-if __name__ == "__main__":
-    unittest.main()
+    subprocess.run([bash, "test_cli.sh", sys.executable], cwd=Path(__file__).parent, check=True)
