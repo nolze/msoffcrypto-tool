@@ -1,4 +1,12 @@
 
+v6.1.1 / 2026-12-13
+===================
+
+  * Fix password and integrity verification for OOXML files using Agile encryption with SHA-1 (@h1whelan, [#107](https://github.com/nolze/msoffcrypto-tool/pull/107))
+  * Raise `ParseError` instead of `AssertionError` for malformed PPT and XLS records and `DecryptionError` for unsupported PPT encryption methods (@nathannncurtis, [#110](https://github.com/nolze/msoffcrypto-tool/pull/110))
+  * Raise `ParseError` for malformed Agile `EncryptionInfo` XML, including missing elements and invalid values (@Rainyyyyyyy111, [#113](https://github.com/nolze/msoffcrypto-tool/pull/113))
+  * Correct the README to show that `--test` exits with code 0 for encrypted files (@thc1006, [#115](https://github.com/nolze/msoffcrypto-tool/pull/115))
+
 v6.1.0 / 2026-11-04
 ===================
 
