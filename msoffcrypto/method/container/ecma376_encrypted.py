@@ -89,6 +89,7 @@ class DefaultContent:
 
 
 class Header:
+    MINI_STREAM_CUTOFF = 0x1000
     FIRSTNUMDIFAT = 109
     BUFFER_SIZE = 512  # Size taken when writing out to disk/buffer
 
@@ -113,7 +114,6 @@ class Header:
 
         byteOrder = 0xFFFE  # Little-Endian
         miniSectorShift = 6
-        miniStreamCutoffSize = 0x1000
         reserved = 0
 
         obuf.write(
@@ -131,7 +131,7 @@ class Header:
                 self.numFatSectors,
                 self.firstDirectorySectorLocation,
                 self.transactionSignatureNumber,
-                miniStreamCutoffSize,
+                self.MINI_STREAM_CUTOFF,
                 self.firstMiniFatSectorLocation,
                 self.numMiniFatSectors,
                 self.firstDifatSectorLocation,
@@ -493,9 +493,9 @@ class ECMA376Encrypted:
 
         self._dirs[DSPos.iRoot].StartingSectorLocation = layout.miniFatDataPos
         self._dirs[DSPos.iRoot].Content = b"\0" * (64 * layout.miniFatNum)
-        self._dirs[
-            DSPos.iEncryptionPackage
-        ].StartingSectorLocation = layout.encryptionPackagePos
+        if layout.encryptionPackageSectorNum:
+            package = self._dirs[DSPos.iEncryptionPackage]
+            package.StartingSectorLocation = layout.encryptionPackagePos
 
         for i in range(min(layout.fatSectorNum, Header.FIRSTNUMDIFAT)):
             self._header.difat.append(layout.fatPos + i)
@@ -534,15 +534,14 @@ class ECMA376Encrypted:
 
     def _write_Content(self, obuf, layout: ECMA376EncryptedLayout):
         for d in self._dirs:
-            size = len(d.Content)
+            if d.Type != DirectoryEntryType.STREAM or not d.Content:
+                continue
 
-            if size:
-                if size <= 4096:  # Small content goes in the minifat section
-                    obuf.seek(layout.offsetMiniData(d.StartingSectorLocation))
-                    obuf.write(d.Content)
-                else:
-                    obuf.seek(layout.offsetData(d.StartingSectorLocation))
-                    obuf.write(d.Content)
+            if len(d.Content) < Header.MINI_STREAM_CUTOFF:
+                obuf.seek(layout.offsetMiniData(d.StartingSectorLocation))
+            else:
+                obuf.seek(layout.offsetData(d.StartingSectorLocation))
+            obuf.write(d.Content)
 
     def _write_FAT_start(self, obuf, layout: ECMA376EncryptedLayout):
         v = ([SectorTypes.DIFSECT] * layout.difatSectorNum) + (
@@ -552,8 +551,9 @@ class ECMA376Encrypted:
             layout.numMiniFatSectors,
             layout.directoryEntrySectorNum,
             layout.miniFatDataSectorNum,
-            layout.encryptionPackageSectorNum,
         ]
+        if layout.encryptionPackageSectorNum:
+            v.append(layout.encryptionPackageSectorNum)
 
         obuf.seek(layout.offsetFat)
         self._write_FAT(obuf, v, layout.fatSectorNum * layout.sectorSize)
@@ -654,21 +654,18 @@ class ECMA376Encrypted:
         )
 
     def _set_sector_locations_of_streams(self, layout: ECMA376EncryptedLayout):
-        # Use all streams, except the encrypted package which is special (and the main reason why we're doing all this!)
-        streamsOfInterest = list(
-            filter(
-                lambda d: d.Type == DirectoryEntryType.STREAM
-                and d.Name != "EncryptedPackage",
-                self._dirs,
-            )
-        )
-
         miniFatSectors = []
-        miniFatNum = 0
-        miniFatDataSectorNum = 0
-
         pos = 0
-        for s in streamsOfInterest:
+        for s in self._dirs:
+            if s.Type != DirectoryEntryType.STREAM or not s.Content:
+                continue
+            if len(s.Content) >= Header.MINI_STREAM_CUTOFF:
+                # Only EncryptedPackage can require regular sectors.
+                layout.encryptionPackageSectorNum = self._get_block_num(
+                    len(s.Content), layout.sectorSize
+                )
+                continue
+
             n = self._get_MiniFAT_sector_number(len(s.Content))
 
             miniFatSectors.append(n)
@@ -689,9 +686,6 @@ class ECMA376Encrypted:
         layout.miniFatSectors = miniFatSectors
 
         layout.directoryEntrySectorNum = self._get_block_num(len(self._dirs), 4)
-        layout.encryptionPackageSectorNum = self._get_block_num(
-            len(self._dirs[DSPos.iEncryptionPackage].Content), layout.sectorSize
-        )
 
     def _get_MiniFAT_sector_number(self, size):
         return self._get_block_num(size, 64)
