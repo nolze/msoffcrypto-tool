@@ -1,8 +1,9 @@
-"""Check that is_encrypted() raises ParseError on malformed legacy files."""
+"""Check that malformed Office files raise ParseError."""
 
 import io
 import unittest
 from os.path import dirname, join
+from xml.parsers.expat import ExpatError
 
 from msoffcrypto import OfficeFile, exceptions
 
@@ -29,6 +30,13 @@ class MalformedFileTest(unittest.TestCase):
         file_handle = self.patched("plain.ppt", 42496, b"\x00", b"\x01")  # CurrentUserAtom recVer
         with self.assertRaises(exceptions.ParseError):
             OfficeFile(file_handle).is_encrypted()
+
+    def test_truncated_agile_xml(self):
+        with open(join(DATA_DIR, "example_password.xlsx"), "rb") as file_handle:
+            data = file_handle.read()
+        with self.assertRaises(exceptions.ParseError) as error:
+            OfficeFile(io.BytesIO(data[:-256]))
+        self.assertIsInstance(error.exception.__cause__, ExpatError)
 
 
 if __name__ == "__main__":
