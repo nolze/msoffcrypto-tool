@@ -4,7 +4,7 @@
 
 | Name                                               |    Stmts |     Miss |   Cover |   Missing |
 |--------------------------------------------------- | -------: | -------: | ------: | --------: |
-| msoffcrypto/\_\_init\_\_.py                        |       24 |        3 |     88% | 47-49, 78 |
+| msoffcrypto/\_\_init\_\_.py                        |       24 |        1 |     96% |        78 |
 | msoffcrypto/exceptions/\_\_init\_\_.py             |       10 |        0 |    100% |           |
 | msoffcrypto/format/\_\_init\_\_.py                 |        0 |        0 |    100% |           |
 | msoffcrypto/format/base.py                         |       14 |        4 |     71% |10, 14, 18, 22 |
@@ -15,14 +15,14 @@
 | msoffcrypto/format/xls97.py                        |      172 |       21 |     88% |381-389, 421, 426, 492, 515, 524-536, 558, 612, 624, 692-695 |
 | msoffcrypto/method/\_\_init\_\_.py                 |        0 |        0 |    100% |           |
 | msoffcrypto/method/container/\_\_init\_\_.py       |        0 |        0 |    100% |           |
-| msoffcrypto/method/container/ecma376\_encrypted.py |      338 |       27 |     92% |209, 231, 234, 245, 278, 348, 507, 531, 580, 585, 590, 600, 606-625, 652, 685 |
+| msoffcrypto/method/container/ecma376\_encrypted.py |      342 |       27 |     92% |209, 231, 234, 245, 278, 348, 507, 531, 580, 585, 590, 600, 606-625, 652, 682 |
 | msoffcrypto/method/ecma376\_agile.py               |      231 |        8 |     97% |93-98, 158, 167, 507-511 |
 | msoffcrypto/method/ecma376\_extensible.py          |        3 |        1 |     67% |         3 |
 | msoffcrypto/method/ecma376\_standard.py            |       58 |        1 |     98% |        15 |
 | msoffcrypto/method/rc4.py                          |       52 |       15 |     71% |14-15, 47, 77-97 |
 | msoffcrypto/method/rc4\_cryptoapi.py               |       48 |        4 |     92% |14-15, 32, 40 |
 | msoffcrypto/method/xor\_obfuscation.py             |      120 |       10 |     92% |36, 287-301, 311 |
-| **TOTAL**                                          | **1856** |  **164** | **91%** |           |
+| **TOTAL**                                          | **1860** |  **162** | **91%** |           |
 
 
 ## Setup coverage badge
