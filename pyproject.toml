@@ -41,6 +41,7 @@ addopts = "-ra -q --doctest-modules"
 testpaths = ["msoffcrypto", "tests"]
 
 [tool.coverage.run]
+relative_files = true
 omit = [".venv/*", "tests/*"]
 
 [build-system]
