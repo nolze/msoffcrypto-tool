@@ -416,6 +416,22 @@ def _packPersistDirectoryAtom(directoryatom):
     return blob
 
 
+def _readPersistObjectHeader(blob):
+    header = blob.read(8)
+    if len(header) != 8:
+        raise exceptions.ParseError("Truncated persist object header")
+
+    rh = _parseRecordHeader(io.BytesIO(header))
+    # Other persist objects may have encrypted headers.
+    if rh.recType == 0x2F14:
+        start = blob.tell()
+        end = blob.seek(0, io.SEEK_END)
+        blob.seek(start)
+        if rh.recLen > end - start:
+            raise exceptions.ParseError("Invalid CryptSession10Container record length")
+    return rh
+
+
 def _parseCryptSession10Container(blob):
     # CryptSession10Container: https://docs.microsoft.com/en-us/openspecs/office_file_formats/ms-ppt/b0963334-4408-4621-879a-ef9c54551fd8
 
@@ -427,10 +443,7 @@ def _parseCryptSession10Container(blob):
         ],
     )
 
-    # rh (8 bytes): A RecordHeader structure...
-    buf = io.BytesIO(blob.read(8))
-    rh = _parseRecordHeader(buf)
-    # logger.debug(rh)
+    rh = _readPersistObjectHeader(blob)
 
     # ...Sub-fields are further specified in the following table.
     if rh.recVer != 0xF:
@@ -732,8 +745,7 @@ class Ppt97File(base.BaseOfficeFile):
 
         for i, (persistId, offset) in enumerate(directory_items):
             self.data.powerpointdocument.seek(offset)
-            buf = self.data.powerpointdocument.read(8)
-            rh = _parseRecordHeader(io.BytesIO(buf))
+            rh = _readPersistObjectHeader(self.data.powerpointdocument)
             logger.debug("[*] rh: {}".format(rh))
 
             # CryptSession10Container
