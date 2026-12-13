@@ -4,9 +4,11 @@ import binascii
 import io
 import unittest
 from os.path import dirname, join
+from struct import pack
 from xml.parsers.expat import ExpatError
 
 from msoffcrypto import OfficeFile, exceptions
+from msoffcrypto.format.ppt97 import _parseCryptSession10Container, construct_persistobjectdirectory
 
 #: directory with input
 DATA_DIR = join(dirname(__file__), "inputs")
@@ -31,6 +33,36 @@ class MalformedFileTest(unittest.TestCase):
         file_handle = self.patched("plain.ppt", 42496, b"\x00", b"\x01")  # CurrentUserAtom recVer
         with self.assertRaises(exceptions.ParseError):
             OfficeFile(file_handle).is_encrypted()
+
+    def test_ppt_crypt_session_record_bounds(self):
+        header = pack("<HHI", 0xF, 0x2F14, 4)
+        for record in (header[:-1], header + b"abc"):
+            with self.subTest(record=record), self.assertRaises(exceptions.ParseError):
+                _parseCryptSession10Container(io.BytesIO(record))
+
+        stream = io.BytesIO(b"prefix" + header + b"abcd")
+        stream.seek(6)
+        self.assertEqual(_parseCryptSession10Container(stream).data, b"abcd")
+
+    def test_ppt_decrypt_checks_crypt_session_length(self):
+        with open(join(DATA_DIR, "rc4cryptoapi_password.ppt"), "rb") as file_handle:
+            ppt = OfficeFile(file_handle)
+            ppt.load_key(password="Password1234_")
+
+            # Exercise decrypt's own check after successful password verification.
+            stream = ppt.data.powerpointdocument
+            directory = construct_persistobjectdirectory(ppt.data)
+            size = stream.seek(0, io.SEEK_END)
+            for offset in directory.values():
+                stream.seek(offset + 2)
+                if stream.read(2) == pack("<H", 0x2F14):
+                    stream.write(pack("<I", size - offset - 8 + 1))
+                    break
+            else:
+                self.fail("Missing CryptSession10Container in test fixture")
+
+            with self.assertRaisesRegex(exceptions.ParseError, "CryptSession10Container"):
+                ppt.decrypt(io.BytesIO())
 
     def test_truncated_agile_xml(self):
         with open(join(DATA_DIR, "example_password.xlsx"), "rb") as file_handle:
