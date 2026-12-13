@@ -11,7 +11,7 @@
 | msoffcrypto/format/common.py                       |       42 |        1 |     98% |        49 |
 | msoffcrypto/format/doc97.py                        |      231 |       31 |     87% |252-260, 311-312, 326-337, 360-364, 421, 427, 439-440, 447, 456-470, 480 |
 | msoffcrypto/format/ooxml.py                        |      155 |       27 |     83% |23, 36-38, 97, 133-137, 173, 186-187, 192, 241, 243, 246-258, 284, 302, 306, 319, 326, 347 |
-| msoffcrypto/format/ppt97.py                        |      358 |       11 |     97% |113, 230, 232, 257, 385, 437, 441, 485, 590, 750-751 |
+| msoffcrypto/format/ppt97.py                        |      368 |       11 |     97% |113, 230, 232, 257, 385, 450, 454, 498, 603, 762-763 |
 | msoffcrypto/format/xls97.py                        |      172 |       21 |     88% |381-389, 421, 426, 492, 515, 524-536, 558, 612, 624, 692-695 |
 | msoffcrypto/method/\_\_init\_\_.py                 |        0 |        0 |    100% |           |
 | msoffcrypto/method/container/\_\_init\_\_.py       |        0 |        0 |    100% |           |
@@ -22,7 +22,7 @@
 | msoffcrypto/method/rc4.py                          |       52 |       15 |     71% |14-15, 47, 77-97 |
 | msoffcrypto/method/rc4\_cryptoapi.py               |       48 |        4 |     92% |14-15, 32, 40 |
 | msoffcrypto/method/xor\_obfuscation.py             |      120 |       10 |     92% |36, 287-301, 311 |
-| **TOTAL**                                          | **1860** |  **162** | **91%** |           |
+| **TOTAL**                                          | **1870** |  **162** | **91%** |           |
 
 
 ## Setup coverage badge
