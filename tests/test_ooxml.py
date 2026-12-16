@@ -96,3 +96,70 @@ def test_agile_namespaces_and_optional_integrity(integrity):
         assert not output.getvalue()
     document.decrypt(output, verify_integrity=integrity)
     assert output.getvalue() == (INPUTS.parent / "outputs/example.docx").read_bytes()
+
+
+def test_certificate_key_selection():
+    import base64
+    import datetime
+    import hmac
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    with (INPUTS / ENCRYPTED[0]).open("rb") as stream:
+        original = OfficeFile(stream)
+        original.load_key(password=PASSWORD)
+        key = original.secret_key
+
+    def make_certificate():
+        private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Test")])
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(private.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(datetime.datetime(2025, 1, 1))
+            .not_valid_after(datetime.datetime(2035, 1, 1))
+            .sign(private, hashes.SHA256())
+        )
+        pem = private.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        der = cert.public_bytes(serialization.Encoding.DER)
+        return pem, {
+            "X509Certificate": der,
+            "encryptedKeyValue": private.public_key().encrypt(key, padding.PKCS1v15()),
+            "certVerifier": hmac.digest(key, der, "sha512"),
+        }
+
+    def with_certificates(*entries):
+        def edit(xml):
+            uri = "http://schemas.microsoft.com/office/2006/keyEncryptor/certificate"
+            parent = xml.getElementsByTagName("keyEncryptors")[0]
+            for attrs in entries:
+                wrapper = xml.createElement("keyEncryptor")
+                wrapper.setAttribute("uri", uri)
+                node = xml.createElementNS(uri, "c:encryptedKey")
+                for name, value in attrs.items():
+                    node.setAttribute(name, base64.b64encode(value).decode())
+                wrapper.appendChild(node)
+                parent.appendChild(wrapper)
+
+        return edit_agile_descriptor(edit)
+
+    pem, entry = make_certificate()
+    _, other = make_certificate()
+    invalid = dict(entry, certVerifier=bytes(64))
+    for document in (with_certificates(), with_certificates(other), with_certificates(invalid)):
+        with pytest.raises(exceptions.InvalidKeyError):
+            document.load_key(private_key=io.BytesIO(pem))
+    document = with_certificates(other, invalid, entry)
+    document.load_key(private_key=io.BytesIO(pem))
+    output = io.BytesIO()
+    document.decrypt(output, verify_integrity=True)
+    assert output.getvalue() == (INPUTS.parent / "outputs/example.docx").read_bytes()

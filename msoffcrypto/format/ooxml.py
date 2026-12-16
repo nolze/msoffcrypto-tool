@@ -89,6 +89,15 @@ def _parse_agile_xml(data):
         if not encryptedHmacKey or not encryptedHmacValue:
             raise exceptions.ParseError("Incomplete Agile dataIntegrity")
 
+    certificates = []
+    for node in xml.getElementsByTagNameNS(
+        "http://schemas.microsoft.com/office/2006/keyEncryptor/certificate", "encryptedKey"
+    ):
+        certificates.append({
+            name: base64.b64decode(node.getAttribute(name))
+            for name in ("X509Certificate", "encryptedKeyValue", "certVerifier")
+        })
+
     password_node = xml.getElementsByTagNameNS(
         "http://schemas.microsoft.com/office/2006/keyEncryptor/password", "encryptedKey"
     )[0]
@@ -112,6 +121,7 @@ def _parse_agile_xml(data):
     if passwordKeyBits not in (128, 192, 256):
         raise exceptions.DecryptionError("Unsupported Agile password key size")
     info = {
+        "certificates": certificates,
         "keyDataBits": keyDataBits,
         "keyDataSalt": keyDataSalt,
         "keyDataHashAlgorithm": keyDataHashAlgorithm,
@@ -252,8 +262,11 @@ class OOXMLFile(base.BaseOfficeFile):
                 pass
         elif private_key:
             if self.type == "agile":
-                self.secret_key = ECMA376Agile.makekey_from_privkey(
-                    private_key, self.info["encryptedKeyValue"]
+                self.secret_key = ECMA376Agile.makekey_from_certificates(
+                    private_key,
+                    self.info["certificates"],
+                    self.info["keyDataHashAlgorithm"],
+                    self.info["keyDataBits"],
                 )
             else:
                 raise exceptions.DecryptionError(

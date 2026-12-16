@@ -9,9 +9,11 @@ import secrets
 from hashlib import sha1, sha256, sha384, sha512
 from struct import pack
 
+from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from msoffcrypto import exceptions
@@ -495,6 +497,36 @@ class ECMA376Agile:
         stream.seek(0)
 
         return hmac.compare_digest(hmacValue, actualHmac)
+
+    @staticmethod
+    def makekey_from_certificates(privkey, certificates, hash_algorithm, key_bits):
+        """Select a matching CertificateKeyEncryptor and verify its intermediate key."""
+        try:
+            private = serialization.load_pem_private_key(privkey.read(), password=None)
+        except (ValueError, TypeError, UnsupportedAlgorithm) as e:
+            raise exceptions.InvalidKeyError("Cannot load private key") from e
+        if not isinstance(private, rsa.RSAPrivateKey):
+            raise exceptions.InvalidKeyError("Expected an RSA private key")
+
+        if hash_algorithm not in ALGORITHM_HASH:
+            raise exceptions.DecryptionError("Unsupported certificate hash algorithm")
+        for entry in certificates:
+            der = entry["X509Certificate"]
+            try:
+                public = x509.load_der_x509_certificate(der).public_key()
+                if not isinstance(public, rsa.RSAPublicKey):
+                    continue
+                if public.public_numbers() != private.public_key().public_numbers():
+                    continue
+                key = private.decrypt(entry["encryptedKeyValue"], padding.PKCS1v15())
+            except (ValueError, UnsupportedAlgorithm):
+                continue
+
+            # MS-OFFCRYPTO 2.3.4.10 requires discarding incorrect certVerifiers.
+            verifier = hmac.digest(key, der, ALGORITHM_HASH[hash_algorithm])
+            if hmac.compare_digest(verifier, entry["certVerifier"]) and len(key) == key_bits // 8:
+                return key
+        raise exceptions.InvalidKeyError("No matching verified certificate")
 
     @staticmethod
     def makekey_from_privkey(privkey, encryptedKeyValue):
