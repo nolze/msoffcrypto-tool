@@ -291,11 +291,9 @@ class OOXMLFile(base.BaseOfficeFile):
                     self.info["keyDataHashAlgorithm"],
                     stream,
                 )
-            outfile.write(obuf)
         elif self.type == "standard":
             with self.file.openstream("EncryptedPackage") as stream:
                 obuf = ECMA376Standard.decrypt(self.secret_key, stream)
-            outfile.write(obuf)
         elif self.type == "plain":
             raise exceptions.DecryptionError("Document is not encrypted")
         else:
@@ -306,6 +304,8 @@ class OOXMLFile(base.BaseOfficeFile):
             raise exceptions.InvalidKeyError(
                 "The file could not be decrypted with this password"
             )
+
+        outfile.write(obuf)
 
     def encrypt(self, password, outfile):
         """
