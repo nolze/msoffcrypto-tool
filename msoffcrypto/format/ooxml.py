@@ -214,7 +214,7 @@ class OOXMLFile(base.BaseOfficeFile):
         ...     officefile = OOXMLFile(f)
         ...     officefile.load_key("1234")
         """
-        if password:
+        if password is not None:
             if self.type == "agile":
                 padded_key = ECMA376Agile.makekey_from_password(
                     password,

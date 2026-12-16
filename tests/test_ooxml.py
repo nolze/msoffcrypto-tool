@@ -163,3 +163,16 @@ def test_certificate_key_selection():
     output = io.BytesIO()
     document.decrypt(output, verify_integrity=True)
     assert output.getvalue() == (INPUTS.parent / "outputs/example.docx").read_bytes()
+
+
+def test_empty_password_round_trip():
+    source = (INPUTS.parent / "outputs/example.docx").read_bytes()
+    encrypted = io.BytesIO()
+    OfficeFile(io.BytesIO(source)).encrypt("", encrypted)
+    document = OfficeFile(encrypted)
+    with pytest.raises(exceptions.DecryptionError, match="No key specified"):
+        document.load_key()
+    document.load_key(password="", verify_password=True)
+    result = io.BytesIO()
+    document.decrypt(result, verify_integrity=True)
+    assert result.getvalue() == source
