@@ -65,3 +65,21 @@ def test_output_destinations(tmp_path):
     assert target.read_bytes() == expected
     assert target.stat().st_mode == mode
     assert run_cli(*args).stdout == run_cli(*args, "-").stdout == expected
+
+
+def test_standard_logs_exclude_secrets(caplog):
+    import logging
+
+    from msoffcrypto import OfficeFile
+
+    source = Path(__file__).parent / "inputs/ecma376standard_password.docx"
+    password = "Password1234_"
+    with source.open("rb") as stream, caplog.at_level(logging.DEBUG):
+        document = OfficeFile(stream)
+        document.load_key(password=password, verify_password=True)
+    result = run_cli("-v", "-p", password, source)
+    assert result.returncode == 0
+    for log in (caplog.text, result.stderr.decode()):
+        assert password not in log
+        assert repr(document.secret_key) not in log
+    assert b"wrong-password" not in run_cli("-v", "-p", "wrong-password", source).stderr
