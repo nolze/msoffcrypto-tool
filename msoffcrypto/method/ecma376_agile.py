@@ -197,10 +197,8 @@ class ECMA376Agile:
         hashCalc = _get_hash_func(hashAlgorithm)
         h_final = hashCalc(h + blockKey)
 
-        # NOTE: Needed to truncate encryption key to bitsize
-        encryption_key = h_final.digest()[: keyBits // 8]
-
-        return encryption_key
+        # MS-OFFCRYPTO 2.3.4.11 also requires padding short hashes with 0x36.
+        return _normalize_key(h_final.digest(), keyBits // 8)
 
     @staticmethod
     def decrypt(key, keyDataSalt, hashAlgorithm, ibuf):

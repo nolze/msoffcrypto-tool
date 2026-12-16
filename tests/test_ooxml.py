@@ -31,3 +31,16 @@ def test_failed_integrity_check_does_not_write():
         with pytest.raises(exceptions.InvalidKeyError):
             document.decrypt(output, verify_integrity=True)
         output.write.assert_not_called()
+
+
+def test_agile_data_key_length_is_independent_of_password_key_length(monkeypatch):
+    from msoffcrypto.method.ecma376_agile import ECMA376Agile
+
+    with (INPUTS / ENCRYPTED[0]).open("rb") as stream:
+        data = stream.read().replace(b'keyBits="256"', b'keyBits="192"', 1)
+    document = OfficeFile(io.BytesIO(data))
+    assert document.info["passwordKeyBits"] == 256
+    key = bytes(range(24))
+    monkeypatch.setattr(ECMA376Agile, "makekey_from_password", lambda *args: key + bytes(8))
+    document.load_key(password=PASSWORD)
+    assert document.secret_key == key

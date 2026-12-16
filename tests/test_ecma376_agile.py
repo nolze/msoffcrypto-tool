@@ -76,3 +76,15 @@ def test_random_intermediate_key(monkeypatch):
     )
     info, key = ECMA376Agile.generate_encryption_parameters(PASSWORD, spin_count=1)
     assert key == bytes(range(info.keyData.keyBits // 8))
+
+
+def test_sha1_key_derivation():
+    from hashlib import sha1
+
+    digest = sha1(bytes(28)).digest()
+    for bits, expected in [
+        (128, digest[:16]),
+        (192, digest + b"\x36" * 4),
+        (256, digest + b"\x36" * 12),
+    ]:
+        assert ECMA376Agile._derive_encryption_key(bytes(20), bytes(8), "SHA1", bits) == expected

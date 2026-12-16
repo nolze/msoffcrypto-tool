@@ -72,6 +72,9 @@ def _parseinfo_agile(ole):
 
 def _parse_agile_xml(data):
     xml = parseString(data)
+    keyDataBits = int(xml.getElementsByTagName("keyData")[0].getAttribute("keyBits"))
+    if keyDataBits not in (128, 192, 256):
+        raise exceptions.DecryptionError("Unsupported Agile AES key size")
     keyDataSalt = base64.b64decode(
         xml.getElementsByTagName("keyData")[0].getAttribute("saltValue")
     )
@@ -108,6 +111,7 @@ def _parse_agile_xml(data):
     passwordHashAlgorithm = password_node.getAttribute("hashAlgorithm")
     passwordKeyBits = int(password_node.getAttribute("keyBits"))
     info = {
+        "keyDataBits": keyDataBits,
         "keyDataSalt": keyDataSalt,
         "keyDataHashAlgorithm": keyDataHashAlgorithm,
         "keyDataBlockSize": keyDataBlockSize,
@@ -201,7 +205,7 @@ class OOXMLFile(base.BaseOfficeFile):
         """
         if password:
             if self.type == "agile":
-                self.secret_key = ECMA376Agile.makekey_from_password(
+                padded_key = ECMA376Agile.makekey_from_password(
                     password,
                     self.info["passwordSalt"],
                     self.info["passwordHashAlgorithm"],
@@ -209,6 +213,8 @@ class OOXMLFile(base.BaseOfficeFile):
                     self.info["spinValue"],
                     self.info["passwordKeyBits"],
                 )
+                # The intermediate key is padded to the password cipher block size.
+                self.secret_key = padded_key[: self.info["keyDataBits"] // 8]
                 if verify_password:
                     verified = ECMA376Agile.verify_password(
                         password,
