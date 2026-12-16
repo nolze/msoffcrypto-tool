@@ -1,7 +1,12 @@
 import argparse
 import getpass
 import logging
+import os
+import stat
 import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
 
 import olefile
 
@@ -26,7 +31,6 @@ def _get_version():
 def ifWIN32SetBinary(io):
     if sys.platform == "win32":
         import msvcrt
-        import os
 
         msvcrt.setmode(io.fileno(), os.O_BINARY)
 
@@ -54,8 +58,38 @@ group.add_argument("-p", "--password", nargs="?", const="", dest="password", hel
 group.add_argument("-t", "--test", dest="test_encrypted", action="store_true", help="test if the file is encrypted")
 parser.add_argument("-e", dest="encrypt", action="store_true", help="encryption mode (default is false)")
 parser.add_argument("-v", dest="verbose", action="store_true", help="print verbose information")
-parser.add_argument("infile", nargs="?", type=argparse.FileType("rb"), help="input file")
-parser.add_argument("outfile", nargs="?", type=argparse.FileType("wb"), help="output file (if blank, stdout is used)")
+parser.add_argument("infile", type=argparse.FileType("rb"), help="input file")
+parser.add_argument("outfile", nargs="?", help="output file (if blank, stdout is used)")
+
+
+@contextmanager
+def _open_output(infile, name):
+    if name in (None, "-"):
+        ifWIN32SetBinary(sys.stdout)
+        yield sys.stdout.buffer
+        return
+
+    path = Path(name)
+    try:
+        existing = path.lstat()
+    except FileNotFoundError:
+        existing = None
+    if existing is not None:
+        if not stat.S_ISREG(existing.st_mode):
+            parser.error("output must be a regular file")
+        if os.path.samestat(os.fstat(infile.fileno()), existing):
+            parser.error("input and output must be different files")
+
+    # Keep the original destination intact until writing and closing succeed.
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with tmp:
+            yield tmp
+        if existing is not None:
+            os.chmod(tmp.name, existing.st_mode & 0o777)
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
 
 
 def main():
@@ -68,6 +102,8 @@ def main():
         logger.debug("Version: {}".format(version))
 
     if args.test_encrypted:
+        if args.encrypt or args.outfile is not None:
+            parser.error("--test does not accept -e or an output file")
         if not is_encrypted(args.infile):
             print("{}: not encrypted".format(args.infile.name), file=sys.stderr)
             sys.exit(1)
@@ -80,13 +116,6 @@ def main():
     else:
         password = getpass.getpass()
 
-    if args.outfile is None:
-        ifWIN32SetBinary(sys.stdout)
-        if hasattr(sys.stdout, "buffer"):  # For Python 2
-            args.outfile = sys.stdout.buffer
-        else:
-            args.outfile = sys.stdout
-
     if args.encrypt:
         if not _is_ooxml(args.infile):
             raise exceptions.FileFormatError("Not an OOXML file")
@@ -94,7 +123,8 @@ def main():
         # OOXML is the only format we support for encryption
         file = OOXMLFile(args.infile)
 
-        file.encrypt(password, args.outfile)
+        with _open_output(args.infile, args.outfile) as outfile:
+            file.encrypt(password, outfile)
     else:
         if not olefile.isOleFile(args.infile):
             raise exceptions.FileFormatError("Not an OLE file")
@@ -102,7 +132,8 @@ def main():
         file = OfficeFile(args.infile)
         file.load_key(password=password)
 
-        file.decrypt(args.outfile)
+        with _open_output(args.infile, args.outfile) as outfile:
+            file.decrypt(outfile)
 
 
 if __name__ == "__main__":
