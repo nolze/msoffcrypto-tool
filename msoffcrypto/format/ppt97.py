@@ -250,8 +250,10 @@ def _parseUserEditAtom(blob):
     # encryptSessionPersistIdRef (4 bytes): An optional PersistIdRef
     # that specifies the value to look up in the persist object directory
     # to find the offset of the CryptSession10Container record (section 2.3.7).
-    buf = blob.read(4)
-    if len(buf) == 4:
+    if rh.recLen == 0x20:
+        buf = blob.read(4)
+        if len(buf) != 4:
+            raise exceptions.ParseError("Incomplete encryption session reference")
         (encryptSessionPersistIdRef,) = unpack("<I", buf)
     else:
         encryptSessionPersistIdRef = None
@@ -563,10 +565,7 @@ class Ppt97File(base.BaseOfficeFile):
             if self.data.powerpointdocument:
                 self.data.powerpointdocument.close()
 
-    def load_key(self, password=None):
-        persistobjectdirectory = construct_persistobjectdirectory(self.data)
-        logger.debug("[*] persistobjectdirectory: {}".format(persistobjectdirectory))
-
+    def _current_edit(self):
         self.data.currentuser.seek(0)
         currentuser = _parseCurrentUser(self.data.currentuser)
         logger.debug("[*] currentuser: {}".format(currentuser))
@@ -577,10 +576,23 @@ class Ppt97File(base.BaseOfficeFile):
         usereditatom = _parseUserEditAtom(self.data.powerpointdocument)
         logger.debug("[*] usereditatom: {}".format(usereditatom))
 
+        return usereditatom
+
+    def load_key(self, password=None):
+        usereditatom = self._current_edit()
+        if usereditatom.encryptSessionPersistIdRef is None:
+            raise exceptions.DecryptionError("File is not encrypted")
+
+        persistobjectdirectory = construct_persistobjectdirectory(self.data)
+        logger.debug("[*] persistobjectdirectory: {}".format(persistobjectdirectory))
+
         # cf. Part 2 in https://docs.microsoft.com/en-us/openspecs/office_file_formats/ms-ppt/1fc22d56-28f9-4818-bd45-67c2bf721ccf
-        cryptsession10container_offset = persistobjectdirectory[
-            usereditatom.encryptSessionPersistIdRef
-        ]
+        try:
+            cryptsession10container_offset = persistobjectdirectory[
+                usereditatom.encryptSessionPersistIdRef
+            ]
+        except KeyError as e:
+            raise exceptions.ParseError("Missing encryption session record") from e
         logger.debug(
             "[*] cryptsession10container_offset: {}".format(
                 cryptsession10container_offset
@@ -834,17 +846,4 @@ class Ppt97File(base.BaseOfficeFile):
             >>> file.is_encrypted()
             True
         """
-        self.data.currentuser.seek(0)
-        currentuser = _parseCurrentUser(self.data.currentuser)
-        logger.debug("[*] currentuser: {}".format(currentuser))
-
-        self.data.powerpointdocument.seek(
-            currentuser.currentuseratom.offsetToCurrentEdit
-        )
-        usereditatom = _parseUserEditAtom(self.data.powerpointdocument)
-        logger.debug("[*] usereditatom: {}".format(usereditatom))
-
-        if usereditatom.rh.recLen == 0x00000020:  # Cf. _parseUserEditAtom
-            return True
-        else:
-            return False
+        return self._current_edit().encryptSessionPersistIdRef is not None
