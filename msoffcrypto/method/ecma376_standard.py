@@ -1,10 +1,12 @@
 import io
 import logging
 from hashlib import sha1
-from struct import pack, unpack
+from struct import pack
 
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from msoffcrypto.method.ecma376_common import read_package_size
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -21,9 +23,8 @@ class ECMA376Standard:
 
         """
         obuf = io.BytesIO()
-        totalSize = unpack("<I", ibuf.read(4))[0]
+        totalSize = read_package_size(ibuf)
         logger.debug("totalSize: {}".format(totalSize))
-        ibuf.seek(8)
         aes = Cipher(algorithms.AES(key), modes.ECB(), backend=default_backend())
         decryptor = aes.decryptor()
         x = ibuf.read()

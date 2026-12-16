@@ -44,3 +44,17 @@ def test_agile_data_key_length_is_independent_of_password_key_length(monkeypatch
     monkeypatch.setattr(ECMA376Agile, "makekey_from_password", lambda *args: key + bytes(8))
     document.load_key(password=PASSWORD)
     assert document.secret_key == key
+
+
+@pytest.mark.parametrize("name", ENCRYPTED)
+@pytest.mark.parametrize("package", [b"short", bytes(8) + b"x", (17).to_bytes(8, "little") + bytes(16),
+                                     (2**32 + 1).to_bytes(8, "little") + bytes(16)])
+def test_invalid_package_size(name, package):
+    with (INPUTS / name).open("rb") as stream:
+        document = OfficeFile(stream)
+        document.load_key(secret_key=bytes(16))
+        document.file.openstream = Mock(return_value=io.BytesIO(package))
+        output = Mock()
+        with pytest.raises(exceptions.ParseError, match="EncryptedPackage"):
+            document.decrypt(output)
+        output.write.assert_not_called()

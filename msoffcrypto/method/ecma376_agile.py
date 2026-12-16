@@ -7,7 +7,7 @@ import io
 import logging
 import secrets
 from hashlib import sha1, sha256, sha384, sha512
-from struct import pack, unpack
+from struct import pack
 
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from msoffcrypto import exceptions
 from msoffcrypto.method.container.ecma376_encrypted import ECMA376Encrypted
+from msoffcrypto.method.ecma376_common import read_package_size
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -216,9 +217,7 @@ class ECMA376Agile:
         obuf = io.BytesIO()
 
         # NOTE: See https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-offcrypto/b60c8b35-2db2-4409-8710-59d88a793f83
-        ibuf.seek(0)
-        totalSize = unpack("<Q", ibuf.read(8))
-        totalSize = totalSize[0]
+        totalSize = read_package_size(ibuf)
         logger.debug("totalSize: {}".format(totalSize))
         remaining = totalSize
         for i, buf in enumerate(
@@ -230,12 +229,10 @@ class ECMA376Agile:
             aes = Cipher(algorithms.AES(key), modes.CBC(iv), backend=default_backend())
             decryptor = aes.decryptor()
             dec = decryptor.update(buf) + decryptor.finalize()
-            # TODO: Check
             if remaining < len(dec):
                 dec = dec[:remaining]
             obuf.write(dec)
             remaining -= len(dec)
-            # TODO: Check if this is needed
             if remaining <= 0:
                 break
         return obuf.getvalue()  # return obuf.getbuffer()
