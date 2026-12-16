@@ -72,24 +72,23 @@ def _parseinfo_agile(ole):
 
 def _parse_agile_xml(data):
     xml = parseString(data)
-    keyDataBits = int(xml.getElementsByTagName("keyData")[0].getAttribute("keyBits"))
+    namespace = "http://schemas.microsoft.com/office/2006/encryption"
+    key_data = xml.getElementsByTagNameNS(namespace, "keyData")[0]
+    keyDataBits = int(key_data.getAttribute("keyBits"))
     if keyDataBits not in (128, 192, 256):
         raise exceptions.DecryptionError("Unsupported Agile AES key size")
-    keyDataSalt = base64.b64decode(
-        xml.getElementsByTagName("keyData")[0].getAttribute("saltValue")
-    )
-    keyDataHashAlgorithm = xml.getElementsByTagName("keyData")[0].getAttribute(
-        "hashAlgorithm"
-    )
-    keyDataBlockSize = int(
-        xml.getElementsByTagName("keyData")[0].getAttribute("blockSize")
-    )
-    encryptedHmacKey = base64.b64decode(
-        xml.getElementsByTagName("dataIntegrity")[0].getAttribute("encryptedHmacKey")
-    )
-    encryptedHmacValue = base64.b64decode(
-        xml.getElementsByTagName("dataIntegrity")[0].getAttribute("encryptedHmacValue")
-    )
+    keyDataSalt = base64.b64decode(key_data.getAttribute("saltValue"))
+    keyDataHashAlgorithm = key_data.getAttribute("hashAlgorithm")
+    keyDataBlockSize = int(key_data.getAttribute("blockSize"))
+
+    integrity = xml.getElementsByTagNameNS(namespace, "dataIntegrity")
+    encryptedHmacKey = encryptedHmacValue = None
+    if integrity:
+        encryptedHmacKey = base64.b64decode(integrity[0].getAttribute("encryptedHmacKey"))
+        encryptedHmacValue = base64.b64decode(integrity[0].getAttribute("encryptedHmacValue"))
+        if not encryptedHmacKey or not encryptedHmacValue:
+            raise exceptions.ParseError("Incomplete Agile dataIntegrity")
+
     password_node = xml.getElementsByTagNameNS(
         "http://schemas.microsoft.com/office/2006/keyEncryptor/password", "encryptedKey"
     )[0]
@@ -110,6 +109,8 @@ def _parse_agile_xml(data):
     passwordSalt = base64.b64decode(password_node.getAttribute("saltValue"))
     passwordHashAlgorithm = password_node.getAttribute("hashAlgorithm")
     passwordKeyBits = int(password_node.getAttribute("keyBits"))
+    if passwordKeyBits not in (128, 192, 256):
+        raise exceptions.DecryptionError("Unsupported Agile password key size")
     info = {
         "keyDataBits": keyDataBits,
         "keyDataSalt": keyDataSalt,
@@ -277,6 +278,8 @@ class OOXMLFile(base.BaseOfficeFile):
         if self.type == "agile":
             with self.file.openstream("EncryptedPackage") as stream:
                 if verify_integrity:
+                    if self.info["encryptedHmacKey"] is None:
+                        raise exceptions.DecryptionError("Document has no integrity information")
                     verified = ECMA376Agile.verify_integrity(
                         self.secret_key,
                         self.info["keyDataSalt"],
