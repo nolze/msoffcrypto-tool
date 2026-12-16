@@ -344,8 +344,7 @@ class ECMA376Agile:
             hashedVerifier, key2, info.encryptedKey.saltValue
         )
 
-        secret_key = _random_buffer(info.encryptedKey.saltSize)
-        secret_key = _normalize_key(secret_key, info.encryptedKey.keyBits // 8)
+        secret_key = _random_buffer(info.keyData.keyBits // 8)
 
         info.encryptedKeyValue = _encrypt_aes_cbc(
             secret_key, key3, info.encryptedKey.saltValue

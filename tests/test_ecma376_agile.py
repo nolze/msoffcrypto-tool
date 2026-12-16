@@ -68,3 +68,11 @@ class ECMA376AgileTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_random_intermediate_key(monkeypatch):
+    monkeypatch.setattr(
+        "msoffcrypto.method.ecma376_agile._random_buffer", lambda size: bytes(range(size))
+    )
+    info, key = ECMA376Agile.generate_encryption_parameters(PASSWORD, spin_count=1)
+    assert key == bytes(range(info.keyData.keyBits // 8))
