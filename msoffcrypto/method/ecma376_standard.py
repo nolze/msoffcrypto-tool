@@ -1,10 +1,12 @@
 import io
 import logging
 from hashlib import sha1
-from struct import pack, unpack
+from struct import pack
 
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from msoffcrypto.method.ecma376_common import read_package_size
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -21,9 +23,8 @@ class ECMA376Standard:
 
         """
         obuf = io.BytesIO()
-        totalSize = unpack("<I", ibuf.read(4))[0]
+        totalSize = read_package_size(ibuf)
         logger.debug("totalSize: {}".format(totalSize))
-        ibuf.seek(8)
         aes = Cipher(algorithms.AES(key), modes.ECB(), backend=default_backend())
         decryptor = aes.decryptor()
         x = ibuf.read()
@@ -43,7 +44,6 @@ class ECMA376Standard:
             True
         """
         # TODO: For consistency with Agile, rename method to verify_password or the like
-        logger.debug([key, encryptedVerifier, encryptedVerifierHash])
         # https://msdn.microsoft.com/en-us/library/dd926426(v=office.12).aspx
         aes = Cipher(algorithms.AES(key), modes.ECB(), backend=default_backend())
         decryptor = aes.decryptor()
@@ -71,17 +71,6 @@ class ECMA376Standard:
             >>> ECMA376Standard.makekey_from_password(password, algId, algIdHash, providerType, keySize, saltSize, salt) == expected
             True
         """
-        logger.debug(
-            [
-                password,
-                hex(algId),
-                hex(algIdHash),
-                hex(providerType),
-                keySize,
-                saltSize,
-                salt,
-            ]
-        )
         xor_bytes = lambda a, b: bytearray(
             [p ^ q for p, q in zip(bytearray(a), bytearray(b))]
         )  # bytearray() for Python 2 compat.
@@ -107,5 +96,4 @@ class ECMA376Standard:
         x2 = sha1(buf2).digest()  # In spec but unused
         x3 = x1 + x2
         keyDerived = x3[:cbRequiredKeyLength]
-        logger.debug(keyDerived)
         return keyDerived

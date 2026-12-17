@@ -7,15 +7,18 @@ import io
 import logging
 import secrets
 from hashlib import sha1, sha256, sha384, sha512
-from struct import pack, unpack
+from struct import pack
 
+from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from msoffcrypto import exceptions
 from msoffcrypto.method.container.ecma376_encrypted import ECMA376Encrypted
+from msoffcrypto.method.ecma376_common import read_package_size
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -197,10 +200,8 @@ class ECMA376Agile:
         hashCalc = _get_hash_func(hashAlgorithm)
         h_final = hashCalc(h + blockKey)
 
-        # NOTE: Needed to truncate encryption key to bitsize
-        encryption_key = h_final.digest()[: keyBits // 8]
-
-        return encryption_key
+        # MS-OFFCRYPTO 2.3.4.11 also requires padding short hashes with 0x36.
+        return _normalize_key(h_final.digest(), keyBits // 8)
 
     @staticmethod
     def decrypt(key, keyDataSalt, hashAlgorithm, ibuf):
@@ -218,9 +219,7 @@ class ECMA376Agile:
         obuf = io.BytesIO()
 
         # NOTE: See https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-offcrypto/b60c8b35-2db2-4409-8710-59d88a793f83
-        ibuf.seek(0)
-        totalSize = unpack("<Q", ibuf.read(8))
-        totalSize = totalSize[0]
+        totalSize = read_package_size(ibuf)
         logger.debug("totalSize: {}".format(totalSize))
         remaining = totalSize
         for i, buf in enumerate(
@@ -232,12 +231,10 @@ class ECMA376Agile:
             aes = Cipher(algorithms.AES(key), modes.CBC(iv), backend=default_backend())
             decryptor = aes.decryptor()
             dec = decryptor.update(buf) + decryptor.finalize()
-            # TODO: Check
             if remaining < len(dec):
                 dec = dec[:remaining]
             obuf.write(dec)
             remaining -= len(dec)
-            # TODO: Check if this is needed
             if remaining <= 0:
                 break
         return obuf.getvalue()  # return obuf.getbuffer()
@@ -344,8 +341,7 @@ class ECMA376Agile:
             hashedVerifier, key2, info.encryptedKey.saltValue
         )
 
-        secret_key = _random_buffer(info.encryptedKey.saltSize)
-        secret_key = _normalize_key(secret_key, info.encryptedKey.keyBits // 8)
+        secret_key = _random_buffer(info.keyData.keyBits // 8)
 
         info.encryptedKeyValue = _encrypt_aes_cbc(
             secret_key, key3, info.encryptedKey.saltValue
@@ -501,6 +497,36 @@ class ECMA376Agile:
         stream.seek(0)
 
         return hmac.compare_digest(hmacValue, actualHmac)
+
+    @staticmethod
+    def makekey_from_certificates(privkey, certificates, hash_algorithm, key_bits):
+        """Select a matching CertificateKeyEncryptor and verify its intermediate key."""
+        try:
+            private = serialization.load_pem_private_key(privkey.read(), password=None)
+        except (ValueError, TypeError, UnsupportedAlgorithm) as e:
+            raise exceptions.InvalidKeyError("Cannot load private key") from e
+        if not isinstance(private, rsa.RSAPrivateKey):
+            raise exceptions.InvalidKeyError("Expected an RSA private key")
+
+        if hash_algorithm not in ALGORITHM_HASH:
+            raise exceptions.DecryptionError("Unsupported certificate hash algorithm")
+        for entry in certificates:
+            der = entry["X509Certificate"]
+            try:
+                public = x509.load_der_x509_certificate(der).public_key()
+                if not isinstance(public, rsa.RSAPublicKey):
+                    continue
+                if public.public_numbers() != private.public_key().public_numbers():
+                    continue
+                key = private.decrypt(entry["encryptedKeyValue"], padding.PKCS1v15())
+            except (ValueError, UnsupportedAlgorithm):
+                continue
+
+            # MS-OFFCRYPTO 2.3.4.10 requires discarding incorrect certVerifiers.
+            verifier = hmac.digest(key, der, ALGORITHM_HASH[hash_algorithm])
+            if hmac.compare_digest(verifier, entry["certVerifier"]) and len(key) == key_bits // 8:
+                return key
+        raise exceptions.InvalidKeyError("No matching verified certificate")
 
     @staticmethod
     def makekey_from_privkey(privkey, encryptedKeyValue):

@@ -289,7 +289,7 @@ class ECMA376EncryptedLayout:
         self.fatSectorNum = 0
         self.difatPos = 0
         self.directoryEntrySectorNum = 0
-        self.encryptionPackageSectorNum = 0
+        self.regularStreams = []
 
     @property
     def fatPos(self):
@@ -313,11 +313,11 @@ class ECMA376EncryptedLayout:
             self.numMiniFatSectors
             + self.directoryEntrySectorNum
             + self.miniFatDataSectorNum
-            + self.encryptionPackageSectorNum
+            + sum(count for _, count in self.regularStreams)
         )
 
     @property
-    def encryptionPackagePos(self):
+    def regularStreamPos(self):
         return self.miniFatDataPos + self.miniFatDataSectorNum
 
     @property
@@ -493,9 +493,10 @@ class ECMA376Encrypted:
 
         self._dirs[DSPos.iRoot].StartingSectorLocation = layout.miniFatDataPos
         self._dirs[DSPos.iRoot].Content = b"\0" * (64 * layout.miniFatNum)
-        if layout.encryptionPackageSectorNum:
-            package = self._dirs[DSPos.iEncryptionPackage]
-            package.StartingSectorLocation = layout.encryptionPackagePos
+        sector = layout.regularStreamPos
+        for stream, count in layout.regularStreams:
+            stream.StartingSectorLocation = sector
+            sector += count
 
         for i in range(min(layout.fatSectorNum, Header.FIRSTNUMDIFAT)):
             self._header.difat.append(layout.fatPos + i)
@@ -552,8 +553,7 @@ class ECMA376Encrypted:
             layout.directoryEntrySectorNum,
             layout.miniFatDataSectorNum,
         ]
-        if layout.encryptionPackageSectorNum:
-            v.append(layout.encryptionPackageSectorNum)
+        v.extend(count for _, count in layout.regularStreams)
 
         obuf.seek(layout.offsetFat)
         self._write_FAT(obuf, v, layout.fatSectorNum * layout.sectorSize)
@@ -660,10 +660,9 @@ class ECMA376Encrypted:
             if s.Type != DirectoryEntryType.STREAM or not s.Content:
                 continue
             if len(s.Content) >= Header.MINI_STREAM_CUTOFF:
-                # Only EncryptedPackage can require regular sectors.
-                layout.encryptionPackageSectorNum = self._get_block_num(
-                    len(s.Content), layout.sectorSize
-                )
+                # Certificate entries can also push EncryptionInfo past the cutoff.
+                count = self._get_block_num(len(s.Content), layout.sectorSize)
+                layout.regularStreams.append((s, count))
                 continue
 
             n = self._get_MiniFAT_sector_number(len(s.Content))
@@ -678,8 +677,7 @@ class ECMA376Encrypted:
             miniFatNum, (self._header.sectorSize // 64)
         )
 
-        if self._get_block_num(miniFatDataSectorNum, 128) > 1:
-            raise ValueError("Unexpected layout size; too large")
+        layout.numMiniFatSectors = self._get_block_num(miniFatNum * 4, layout.sectorSize)
 
         layout.miniFatNum = miniFatNum
         layout.miniFatDataSectorNum = miniFatDataSectorNum

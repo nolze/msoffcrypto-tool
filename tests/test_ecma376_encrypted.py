@@ -36,3 +36,15 @@ class EncryptedContainerTest(unittest.TestCase):
         result = io.BytesIO()
         document.decrypt(result, verify_integrity=True)
         self.assertEqual(result.getvalue(), source.getvalue())
+
+    def test_large_encryption_info(self):
+        for size in (4095, 4096, 4097, 6400):
+            for package_size in (4095, 12000):
+                with self.subTest(size=size, package_size=package_size):
+                    info = b"I" * size
+                    package = b"P" * package_size
+                    output = io.BytesIO()
+                    ECMA376Encrypted(package, info).write_to(output)
+                    with olefile.OleFileIO(output) as ole:
+                        self.assertEqual(ole.openstream("EncryptedPackage").read(), package)
+                        self.assertEqual(ole.openstream("EncryptionInfo").read(), info)

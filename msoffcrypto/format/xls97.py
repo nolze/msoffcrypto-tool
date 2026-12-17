@@ -394,6 +394,9 @@ class _BIFFStream:
         self.data = data
 
     def has_record(self, target):
+        return self.find_record(target) is not None
+
+    def find_record(self, target):
         """Search the current substream, preserving the stream position."""
         pos = self.data.tell()
         try:
@@ -403,27 +406,17 @@ class _BIFFStream:
                 if len(h) < 4:
                     raise exceptions.ParseError("Incomplete BIFF record header at offset {} before EOF".format(offset))
                 num, size = unpack("<HH", h)
-                if len(self.data.read(size)) != size:
+                payload = self.data.read(size)
+                if len(payload) != size:
                     raise exceptions.ParseError("Incomplete BIFF record payload at offset {}".format(offset))
                 if num == target:
-                    return True
+                    return payload
                 # MS-XLS: EOF marks the end of each substream.
                 # https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/5e380e95-a9f5-4dfd-b6d9-c6998a9772f8
                 if num == recordNameNum["EOF"]:
-                    return False
+                    return None
         finally:
             self.data.seek(pos)
-
-    def skip_to(self, target):
-        while True:
-            h = self.data.read(4)
-            if not h:
-                raise exceptions.ParseError("Record not found")
-            num, size = unpack("<HH", h)
-            if num == target:
-                return num, size
-            else:
-                self.data.read(size)
 
     def iter_record(self):
         while True:
@@ -476,33 +469,34 @@ class Xls97File(base.BaseOfficeFile):
         if hasattr(self, "data") and self.data and self.data.workbook:
             self.data.workbook.close()
 
-    def load_key(self, password=None):
-        self.data.workbook.seek(0)
-        workbook = _BIFFStream(self.data.workbook)
-
-        # workbook stream consists of records, each of which begins with its ID number.
-        # Record IDs (in decimal) are listed here: https://msdn.microsoft.com/en-us/library/dd945945(v=office.12).aspx
-        # workbook stream's structure is WORKBOOK = BOF WORKBOOKCONTENT and so forth
-        # as in https://msdn.microsoft.com/en-us/library/dd952177(v=office.12).aspx
-        # A record begins with its length (in bytes).
-
-        (num,) = unpack("<H", workbook.data.read(2))
-
-        if num != 2057:  # BOF
+    def _filepass(self):
+        stream = self.data.workbook
+        stream.seek(0)
+        header = stream.read(4)
+        if len(header) != 4:
+            raise exceptions.ParseError("Incomplete Workbook BOF header")
+        num, size = unpack("<HH", header)
+        if num != recordNameNum["BOF"]:
             raise exceptions.ParseError("Workbook stream does not start with BOF")
+        if len(stream.read(size)) != size:
+            raise exceptions.ParseError("Incomplete Workbook BOF payload")
 
-        (size,) = unpack("<H", workbook.data.read(2))
-        workbook.data.read(size)  # Skip BOF
+        # FilePass belongs to the Globals substream (MS-XLS 2.1.7.20.3).
+        payload = _BIFFStream(stream).find_record(recordNameNum["FilePass"])
+        if payload is None:
+            return None
+        if len(payload) < 2:
+            raise exceptions.ParseError("Incomplete FilePass record")
+        return payload
 
-        num, size = workbook.skip_to(
-            recordNameNum["FilePass"]
-        )  # Skip to FilePass; TODO: Raise exception if not encrypted
-
-        # FilePass: https://msdn.microsoft.com/en-us/library/dd952596(v=office.12).aspx
-        # If this record exists, the workbook MUST be encrypted.
-        (wEncryptionType,) = unpack("<H", workbook.data.read(2))
-
-        encryptionInfo = io.BytesIO(workbook.data.read(size - 2))
+    def load_key(self, password=None):
+        payload = self._filepass()
+        if payload is None:
+            raise exceptions.DecryptionError("File is not encrypted")
+        (wEncryptionType,) = unpack("<H", payload[:2])
+        encryptionInfo = io.BytesIO(payload[2:])
+        if len(payload) < 6:
+            raise exceptions.ParseError("Incomplete FilePass encryption information")
 
         if wEncryptionType == 0x0000:  # XOR obfuscation
             key, verificationBytes = unpack("<HH", encryptionInfo.read(4))
@@ -556,6 +550,9 @@ class Xls97File(base.BaseOfficeFile):
 
             else:
                 raise exceptions.DecryptionError("Unsupported encryption method")
+
+        else:
+            raise exceptions.DecryptionError("Unsupported encryption method")
 
     def decrypt(self, outfile):
         # fd, _outfile_path = tempfile.mkstemp()
@@ -667,29 +664,4 @@ class Xls97File(base.BaseOfficeFile):
             >>> file.is_encrypted()
             True
         """
-        # Utilising the method above, check for encryption type.
-        self.data.workbook.seek(0)
-        workbook = _BIFFStream(self.data.workbook)
-
-        (num,) = unpack("<H", workbook.data.read(2))
-        if num != 2057:
-            raise exceptions.ParseError("Workbook stream does not start with BOF")
-
-        (size,) = unpack("<H", workbook.data.read(2))
-        workbook.data.read(size)
-
-        # FilePass belongs to the Globals substream (MS-XLS 2.1.7.20.3).
-        # https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/ca4c1748-8729-4a93-abb9-4602b3a01fb1
-        # Stop at its EOF, without scanning sheets or trailing stream padding.
-        if not workbook.has_record(recordNameNum["FilePass"]):
-            return False
-
-        num, size = workbook.skip_to(recordNameNum["FilePass"])
-        (wEncryptionType,) = unpack("<H", workbook.data.read(2))
-
-        if wEncryptionType == 0x0001:  # RC4
-            return True
-        elif wEncryptionType == 0x0000:  # XOR obfuscation
-            return True
-        else:
-            return False
+        return self._filepass() is not None
