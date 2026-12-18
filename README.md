@@ -9,20 +9,21 @@
 | msoffcrypto/format/\_\_init\_\_.py                 |        0 |        0 |    100% |           |
 | msoffcrypto/format/base.py                         |       14 |        4 |     71% |10, 14, 18, 22 |
 | msoffcrypto/format/common.py                       |       42 |        1 |     98% |        49 |
-| msoffcrypto/format/doc97.py                        |      231 |       31 |     87% |252-260, 311-312, 326-337, 360-364, 421, 427, 439-440, 447, 456-470, 480 |
-| msoffcrypto/format/ooxml.py                        |      155 |       27 |     83% |23, 36-38, 97, 133-137, 173, 186-187, 192, 241, 243, 246-258, 284, 302, 306, 319, 326, 347 |
-| msoffcrypto/format/ppt97.py                        |      368 |       11 |     97% |113, 230, 232, 257, 385, 450, 454, 498, 603, 762-763 |
-| msoffcrypto/format/xls97.py                        |      172 |       21 |     88% |381-389, 421, 426, 492, 515, 524-536, 558, 612, 624, 692-695 |
+| msoffcrypto/format/doc97.py                        |      231 |       30 |     87% |252-260, 311-312, 326-337, 360, 421, 427, 439-440, 447, 456-470, 480 |
+| msoffcrypto/format/ooxml.py                        |      172 |       22 |     87% |23, 36-38, 79, 90, 108, 122, 148-152, 188, 201-202, 207, 258, 260, 272, 322, 341, 348, 369 |
+| msoffcrypto/format/ppt97.py                        |      370 |       11 |     97% |113, 230, 232, 256, 387, 452, 456, 500, 615, 774-775 |
+| msoffcrypto/format/xls97.py                        |      166 |       20 |     88% |381-389, 477, 482, 489, 499, 509, 518-530, 552-555, 609, 621 |
 | msoffcrypto/method/\_\_init\_\_.py                 |        0 |        0 |    100% |           |
 | msoffcrypto/method/container/\_\_init\_\_.py       |        0 |        0 |    100% |           |
-| msoffcrypto/method/container/ecma376\_encrypted.py |      342 |       27 |     92% |209, 231, 234, 245, 278, 348, 507, 531, 580, 585, 590, 600, 606-625, 652, 682 |
-| msoffcrypto/method/ecma376\_agile.py               |      231 |        8 |     97% |93-98, 158, 167, 507-511 |
+| msoffcrypto/method/container/ecma376\_encrypted.py |      342 |       26 |     92% |209, 231, 234, 245, 278, 348, 508, 532, 580, 585, 590, 600, 606-625, 652 |
+| msoffcrypto/method/ecma376\_agile.py               |      255 |       15 |     94% |96-101, 161, 170, 506-507, 509, 512, 518, 522-523, 533-537 |
+| msoffcrypto/method/ecma376\_common.py              |       14 |        0 |    100% |           |
 | msoffcrypto/method/ecma376\_extensible.py          |        3 |        1 |     67% |         3 |
-| msoffcrypto/method/ecma376\_standard.py            |       58 |        1 |     98% |        15 |
+| msoffcrypto/method/ecma376\_standard.py            |       55 |        1 |     98% |        17 |
 | msoffcrypto/method/rc4.py                          |       52 |       15 |     71% |14-15, 47, 77-97 |
 | msoffcrypto/method/rc4\_cryptoapi.py               |       48 |        4 |     92% |14-15, 32, 40 |
 | msoffcrypto/method/xor\_obfuscation.py             |      120 |       10 |     92% |36, 287-301, 311 |
-| **TOTAL**                                          | **1870** |  **162** | **91%** |           |
+| **TOTAL**                                          | **1918** |  **161** | **92%** |           |
 
 
 ## Setup coverage badge
