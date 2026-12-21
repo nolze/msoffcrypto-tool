@@ -8,6 +8,10 @@
 
 msoffcrypto-tool is a Python tool and library for decrypting and encrypting MS Office files using a password or other keys.
 
+For one-off files, you can [decrypt or password-protect Office documents in the browser](https://socialistic.ai/en/skill/msoffcrypto-tool-cdb54d?utm_source=github&utm_medium=readme&utm_campaign=20261209-libreoffice-file-problems-social&utm_content=hyperlink) without installing Python locally.
+
+[![Try MS Office File Decryptor on Socialistic](https://socialistic.ai/api/embed/msoffcrypto-tool-cdb54d?lang=en)](https://socialistic.ai/en/skill/msoffcrypto-tool-cdb54d?utm_source=github&utm_medium=readme&utm_campaign=20261209-libreoffice-file-problems-social&utm_content=badge)
+
 ## Contents
 
 * [Installation](#installation)
