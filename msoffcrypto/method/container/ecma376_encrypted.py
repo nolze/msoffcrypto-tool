@@ -600,29 +600,21 @@ class ECMA376Encrypted:
             raise Exception("_write_FAT() did not completely fill the block space.")
 
     def _write_DIFAT(self, obuf, layout: ECMA376EncryptedLayout):
-        if layout.difatSectorNum < 1:
-            return
-
-        v = Header.FIRSTNUMDIFAT + layout.difatSectorNum
+        # The header already lists the first FIRSTNUMDIFAT FAT sectors.
+        entries = range(layout.fatPos + Header.FIRSTNUMDIFAT, layout.miniFatPos)
+        entriesPerSector = layout.sectorSize // 4 - 1  # the last one links to the next sector
 
         for i in range(layout.difatSectorNum):
+            v = list(entries[i * entriesPerSector : (i + 1) * entriesPerSector])
+            v += [SectorTypes.FREESECT] * (entriesPerSector - len(v))
+
+            if i + 1 < layout.difatSectorNum:
+                v.append(layout.difatPos + i + 1)
+            else:
+                v.append(SectorTypes.ENDOFCHAIN)
+
             obuf.seek(layout.offsetDifat(i))
-
-            for j in range(layout.sectorSize // 4 - 1):  # 4 == sizeof(32 bit int)
-                obuf.write(pack("<I", v))
-
-                v += 1
-
-                if v > layout.difatSectorNum + layout.fatSectorNum:
-                    for k in range(j, layout.sectorSize // 4 - 1):
-                        obuf.write(pack("<I", SectorTypes.FREESECT))
-
-                    obuf.write(pack("<I", SectorTypes.ENDOFCHAIN))
-                    return
-
-            # The next seek is _probably_ not needed...
-            obuf.seek(layout.offsetDifat(i) + layout.sectorSize - 4)
-            obuf.write(pack("<I", layout.difatPos + i + 1))
+            obuf.write(pack(f"<{len(v)}I", *v))
 
     def _detect_sector_num(self, layout: ECMA376EncryptedLayout):
         numInFat = layout.sectorSize // 4  # Number of 4-bytes integers
