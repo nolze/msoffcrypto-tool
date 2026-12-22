@@ -1,4 +1,5 @@
 import io
+import struct
 import unittest
 import zipfile
 
@@ -19,6 +20,27 @@ class EncryptedContainerTest(unittest.TestCase):
                 with olefile.OleFileIO(output) as ole:
                     self.assertEqual(ole.openstream("EncryptedPackage").read(), package)
                     self.assertEqual(ole.openstream("EncryptionInfo").read(), info)
+
+    def test_difat_lists_every_fat_sector(self):
+        # 110 FAT sectors (one DIFAT sector), 236 (it is exactly full), 237 (a second one is needed)
+        for size, fat_count, difat_count in ((7_100_000, 110, 1), (15_300_000, 236, 1), (15_400_000, 237, 2)):
+            with self.subTest(size=size):
+                package = b"P" * size
+                output = io.BytesIO()
+                ECMA376Encrypted(package, b"descriptor").write_to(output)
+                data = output.getvalue()
+                self.assertEqual(struct.unpack_from("<I", data, 44), (fat_count,))
+                sector, count = struct.unpack_from("<2I", data, 68)
+                self.assertEqual(count, difat_count)
+                entries = list(struct.unpack_from("<109I", data, 76))
+                for _ in range(count):
+                    *more, sector = struct.unpack_from("<128I", data, (sector + 1) * 512)
+                    entries += more
+                self.assertEqual(sector, 0xFFFFFFFE)  # ENDOFCHAIN
+                self.assertEqual(entries[:fat_count], list(range(difat_count, difat_count + fat_count)))
+                self.assertEqual(set(entries[fat_count:]) - {0xFFFFFFFF}, set())  # FREESECT
+                with olefile.OleFileIO(output) as ole:
+                    self.assertEqual(ole.openstream("EncryptedPackage").read(), package)
 
     def test_small_ooxml_round_trip(self):
         source = io.BytesIO()
