@@ -418,6 +418,36 @@ def _packPersistDirectoryAtom(directoryatom):
     return blob
 
 
+def _removePersistObject(directoryatom, persistId):
+    """Return a PersistDirectoryAtom that no longer refers to the given persist object."""
+    entries = []
+    for entry in directoryatom.rgPersistDirEntry:
+        i = persistId - entry.persistId
+        if not 0 <= i < entry.cPersist:
+            entries.append(entry)
+            continue
+        # An entry covers consecutive persist object identifiers, and MUST NOT be empty.
+        for first, offsets in (
+            (entry.persistId, entry.rgPersistOffset[:i]),
+            (persistId + 1, entry.rgPersistOffset[i + 1 :]),
+        ):
+            if offsets:
+                entries.append(
+                    PersistDirectoryEntry(
+                        persistId=first,
+                        cPersist=len(offsets),
+                        rgPersistOffset=offsets,
+                    )
+                )
+
+    return PersistDirectoryAtom(
+        rh=directoryatom.rh._replace(
+            recLen=sum(4 + 4 * entry.cPersist for entry in entries)
+        ),
+        rgPersistDirEntry=entries,
+    )
+
+
 def _readPersistObjectHeader(blob):
     header = blob.read(8)
     if len(header) != 8:
@@ -729,23 +759,13 @@ class Ppt97File(base.BaseOfficeFile):
         persistdirectoryatom = _parsePersistDirectoryAtom(self.data.powerpointdocument)
         # logger.debug(persistdirectoryatom)
 
-        persistdirectoryatom_new = PersistDirectoryAtom(
-            rh=persistdirectoryatom.rh,
-            rgPersistDirEntry=[
-                PersistDirectoryEntry(
-                    persistId=persistdirectoryatom.rgPersistDirEntry[0].persistId,
-                    # Omit CryptSession10Container
-                    cPersist=persistdirectoryatom.rgPersistDirEntry[0].cPersist - 1,
-                    rgPersistOffset=persistdirectoryatom.rgPersistDirEntry[
-                        0
-                    ].rgPersistOffset,
-                ),
-            ],
+        persistdirectoryatom_new = _removePersistObject(
+            persistdirectoryatom, usereditatom.encryptSessionPersistIdRef
         )
 
-        self.data.powerpointdocument.seek(usereditatom.offsetPersistDirectory)
-        buf = _packPersistDirectoryAtom(persistdirectoryatom_new)
-        buf_bytes = bytearray(buf.read())
+        buf_bytes = _packPersistDirectoryAtom(persistdirectoryatom_new).read()
+        # Pad by zero to preserve stream size
+        buf_bytes = buf_bytes.ljust(8 + persistdirectoryatom.rh.recLen, b"\x00")
         offset = usereditatom.offsetPersistDirectory
         dec_bytearray[offset : offset + len(buf_bytes)] = buf_bytes
 
