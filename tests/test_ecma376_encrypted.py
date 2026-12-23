@@ -1,6 +1,10 @@
 import io
+import os
+import time
 import unittest
 import zipfile
+from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 import olefile
 
@@ -48,3 +52,16 @@ class EncryptedContainerTest(unittest.TestCase):
                     with olefile.OleFileIO(output) as ole:
                         self.assertEqual(ole.openstream("EncryptedPackage").read(), package)
                         self.assertEqual(ole.openstream("EncryptionInfo").read(), info)
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "needs time.tzset()")
+    def test_timestamps_are_utc(self):
+        self.addCleanup(time.tzset)
+        with mock.patch.dict(os.environ, {"TZ": "UTC-9"}):  # UTC+09:00 in POSIX notation
+            time.tzset()
+            output = io.BytesIO()
+            ECMA376Encrypted(b"package", b"info").write_to(output)
+
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        with olefile.OleFileIO(output) as ole:
+            self.assertLess(abs(ole.root.getctime() - now), timedelta(minutes=5))
+            self.assertLess(abs(ole.root.getmtime() - now), timedelta(minutes=5))
