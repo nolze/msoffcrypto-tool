@@ -522,6 +522,59 @@ def construct_persistobjectdirectory(data):
     return persistobjectdirectory
 
 
+# Sizes of the fields of OfficeArtFBSE after rh, up to nameData: btWin32, btMacOS, rgbUid, tag, size, cRef,
+# foDelay, unused1, cbName, unused2 and unused3.
+_FBSE_FIELD_SIZES = (1, 1, 16, 2, 4, 4, 4, 1, 1, 1, 1)
+
+# recInstance values of OfficeArtBlip records that contain rgbUid2.
+_BLIP_INSTANCES_WITH_TWO_UIDS = (0x217, 0x3D5, 0x46B, 0x543, 0x6E1, 0x6E3, 0x6E5, 0x7A9)
+
+
+def _decryptPictures(data, decrypt):
+    """Decrypt the Pictures Stream, in which each field of each record is encrypted on its own.
+
+    Args:
+        data (bytes): Encrypted stream.
+        decrypt: Function that decrypts the bytes of a single field.
+    """
+    # OfficeArtBStoreContainerFileBlock: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-odraw/561cb6d4-d38b-4666-b2b4-10abc1dce44c
+    buf = bytearray(data)
+    pos = 0
+
+    def field(size):
+        nonlocal pos
+        if not size:
+            return
+        buf[pos : pos + size] = decrypt(bytes(buf[pos : pos + size]))
+        pos += size
+
+    while pos + 8 <= len(buf):
+        start = pos
+        field(8)
+        rh = _parseRecordHeader(io.BytesIO(buf[start:pos]))
+        is_blip = 0xF018 <= rh.recType <= 0xF117
+        if not (is_blip or rh.recType == 0xF007) or pos + rh.recLen > len(buf):
+            logger.warning("Unexpected record in the Pictures stream at offset {}".format(start))
+            buf[start:] = data[start:]
+            break
+        end = pos + rh.recLen
+
+        if is_blip:
+            sizes = [16] * (2 if rh.recInstance in _BLIP_INSTANCES_WITH_TWO_UIDS else 1)
+            # metafileHeader of OfficeArtBlipEMF, OfficeArtBlipWMF and OfficeArtBlipPICT, or tag
+            sizes.append(34 if rh.recType in (0xF01A, 0xF01B, 0xF01C) else 1)
+            for size in sizes:
+                field(min(size, end - pos))
+            field(end - pos)  # BLIPFileData
+        else:  # OfficeArtFBSE; an embedded blip is decrypted by the next iteration
+            for size in _FBSE_FIELD_SIZES:
+                field(min(size, end - pos))
+            cbName = buf[start + 8 + 33] if end >= start + 8 + 36 else 0
+            field(min(cbName, end - pos))  # nameData
+
+    return bytes(buf)
+
+
 class Ppt97File(base.BaseOfficeFile):
     """Return a MS-PPT file object.
 
@@ -814,7 +867,12 @@ class Ppt97File(base.BaseOfficeFile):
         dec_buf.seek(0)
         powerpointdocument_dec_buf = dec_buf
 
-        # TODO: Pictures Stream
+        # Pictures Stream
+        pictures = None
+        if self.ole.exists("Pictures"):
+            with self.ole.openstream("Pictures") as stream:
+                pictures = _decryptPictures(stream.read(), self._decrypt_field)
+
         # TODO: Encrypted Summary Info Stream
 
         with tempfile.TemporaryFile() as _outfile:
@@ -827,11 +885,20 @@ class Ppt97File(base.BaseOfficeFile):
                 "PowerPoint Document", powerpointdocument_dec_buf.read()
             )
 
+            if pictures:
+                outole.write_stream("Pictures", pictures)
+
             # Finalize
             _outfile.seek(0)
             shutil.copyfileobj(_outfile, outfile)
 
         return
+
+    def _decrypt_field(self, buf):
+        """Decrypt a field of the Pictures Stream, for which the block number is always zero."""
+        return DocumentRC4CryptoAPI.decrypt(
+            self.key, self.salt, self.keySize, io.BytesIO(buf), blocksize=len(buf)
+        ).read()
 
     def is_encrypted(self):
         r"""
