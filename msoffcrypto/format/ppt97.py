@@ -656,9 +656,10 @@ class Ppt97File(base.BaseOfficeFile):
             )
         )
 
-        buf = _packCurrentUser(currentuser_new)
-        buf.seek(0)
-        currentuser_buf = buf
+        # Keep any data after the CurrentUserAtom to preserve stream size
+        currentuser_buf = io.BytesIO(
+            _packCurrentUser(currentuser_new).read() + self.data.currentuser.read()
+        )
 
         # List of encrypted parts: https://docs.microsoft.com/en-us/openspecs/office_file_formats/ms-ppt/b0963334-4408-4621-879a-ef9c54551fd8
 
