@@ -310,6 +310,9 @@ class Doc97File(base.BaseOfficeFile):
             if fib.base.fObfuscation == 1:  # Using XOR obfuscation
                 xor_obf_password_verifier = fib.base.IKey
                 logger.debug(hex(xor_obf_password_verifier))
+                raise exceptions.DecryptionError(
+                    "Unsupported encryption method (XOR obfuscation)"
+                )
             else:  # elif fib.base.fObfuscation == 0:
                 encryptionHeader_size = fib.base.IKey
                 logger.debug(
