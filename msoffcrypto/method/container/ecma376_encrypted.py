@@ -1,5 +1,5 @@
 import io
-from datetime import datetime
+from datetime import datetime, timezone
 from struct import pack
 
 import olefile
@@ -383,7 +383,7 @@ class ECMA376Encrypted:
         return Header()
 
     def _get_directory_entries(self):
-        ft = datetime2filetime(datetime.now())
+        ft = datetime2filetime(datetime.now(timezone.utc).replace(tzinfo=None))
 
         directories = [  # Must follow DSPos ordering
             DirectoryEntry(
