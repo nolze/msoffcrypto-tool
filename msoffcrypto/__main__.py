@@ -86,7 +86,13 @@ def _open_output(infile, name):
         with tmp:
             yield tmp
         if existing is not None:
-            os.chmod(tmp.name, existing.st_mode & 0o777)
+            mode = existing.st_mode & 0o777
+        else:
+            # NamedTemporaryFile creates files with mode 0600; use what open() would have used.
+            umask = os.umask(0)
+            os.umask(umask)
+            mode = 0o666 & ~umask
+        os.chmod(tmp.name, mode)
         os.replace(tmp.name, path)
     finally:
         Path(tmp.name).unlink(missing_ok=True)

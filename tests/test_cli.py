@@ -83,3 +83,12 @@ def test_standard_logs_exclude_secrets(caplog):
         assert password not in log
         assert repr(document.secret_key) not in log
     assert b"wrong-password" not in run_cli("-v", "-p", "wrong-password", source).stderr
+
+
+def test_new_output_respects_umask(tmp_path):
+    source = Path(__file__).parent / "inputs/example_password.docx"
+    reference = tmp_path / "reference"
+    reference.touch()
+    target = tmp_path / "output"
+    assert run_cli("-p", "Password1234_", source, target).returncode == 0
+    assert target.stat().st_mode == reference.stat().st_mode
