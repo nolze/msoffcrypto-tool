@@ -629,6 +629,19 @@ class Ppt97File(base.BaseOfficeFile):
         else:
             raise exceptions.InvalidKeyError("Failed to verify password")
 
+    def _decrypt_persistobject(self, persistId, offset, size):
+        """Decrypt size bytes of a persist object, which is a single RC4 block."""
+        self.data.powerpointdocument.seek(offset)
+        buf = self.data.powerpointdocument.read(size)
+        return DocumentRC4CryptoAPI.decrypt(
+            self.key,
+            self.salt,
+            self.keySize,
+            io.BytesIO(buf),
+            blocksize=size,
+            block=persistId,
+        )
+
     def decrypt(self, outfile):
         # Current User Stream
         self.data.currentuser.seek(0)
@@ -755,14 +768,13 @@ class Ppt97File(base.BaseOfficeFile):
 
         directory_items = list(persistobjectdirectory.items())
 
-        for i, (persistId, offset) in enumerate(directory_items):
-            self.data.powerpointdocument.seek(offset)
-            rh = _readPersistObjectHeader(self.data.powerpointdocument)
-            logger.debug("[*] rh: {}".format(rh))
-
+        for persistId, offset in directory_items:
+            # Record types are encrypted, so the unencrypted records have to be told apart by reference.
             # CryptSession10Container
-            if rh.recType == 0x2F14:
-                logger.debug("[*] CryptSession10Container found")
+            if persistId == usereditatom.encryptSessionPersistIdRef:
+                self.data.powerpointdocument.seek(offset)
+                rh = _readPersistObjectHeader(self.data.powerpointdocument)
+                logger.debug("[*] CryptSession10Container found: {}".format(rh))
                 # Remove encryption, pad by zero to preserve stream size
                 dec_bytearray[offset : offset + (8 + rh.recLen)] = b"\x00" * (
                     8 + rh.recLen
@@ -770,29 +782,20 @@ class Ppt97File(base.BaseOfficeFile):
                 continue
 
             # The UserEditAtom record (section 2.3.3) and the PersistDirectoryAtom record (section 2.3.4) MUST NOT be encrypted.
-            if rh.recType in [0x0FF5, 0x1772]:
+            if offset in (cuatom.offsetToCurrentEdit, usereditatom.offsetPersistDirectory):
                 logger.debug("[*] UserEditAtom/PersistDirectoryAtom found")
                 continue
 
-            # TODO: Fix here
-            recLen = directory_items[i + 1][1] - offset - 8
-            logger.debug("[*] recLen: {}".format(recLen))
+            # MS-PPT 2.3.7: the encrypted range is 8 bytes + recLen of the record at the offset.
+            # The header is encrypted too, so it has to be decrypted first.
+            header = self._decrypt_persistobject(persistId, offset, 8).read()
+            if len(header) != 8:
+                raise exceptions.ParseError("Truncated persist object header")
+            size = 8 + _parseRecordHeader(io.BytesIO(header)).recLen
+            if offset + size > powerpointdocument_size:
+                raise exceptions.ParseError("Invalid persist object record length")
 
-            self.data.powerpointdocument.seek(offset)
-            enc_buf = io.BytesIO(self.data.powerpointdocument.read(8 + recLen))
-            blocksize = self.keySize * (
-                (8 + recLen) // self.keySize + 1
-            )  # Undocumented
-            dec = DocumentRC4CryptoAPI.decrypt(
-                self.key,
-                self.salt,
-                self.keySize,
-                enc_buf,
-                blocksize=blocksize,
-                block=persistId,
-            )
-            dec_bytes = bytearray(dec.read())
-            dec_bytearray[offset : offset + len(dec_bytes)] = dec_bytes
+            dec_bytearray[offset : offset + size] = self._decrypt_persistobject(persistId, offset, size).read()
 
         # To BytesIO
         dec_buf = io.BytesIO(dec_bytearray)
