@@ -8,6 +8,7 @@ from struct import pack
 from xml.parsers.expat import ExpatError
 
 from msoffcrypto import OfficeFile, exceptions
+from msoffcrypto.format.ooxml import _parseinfo
 from msoffcrypto.format.ppt97 import _parseCryptSession10Container, construct_persistobjectdirectory
 
 #: directory with input
@@ -33,6 +34,12 @@ class MalformedFileTest(unittest.TestCase):
         file_handle = self.patched("plain.ppt", 42496, b"\x00", b"\x01")  # CurrentUserAtom recVer
         with self.assertRaises(exceptions.ParseError):
             OfficeFile(file_handle).is_encrypted()
+
+    def test_ooxml_truncated_encryption_info(self):
+        # version only / standard header cut short
+        for data in (b"", b"\x04\x00", pack("<HH", 4, 2), pack("<HHII", 4, 2, 0x24, 32)):
+            with self.subTest(data=data), self.assertRaises(exceptions.ParseError):
+                _parseinfo(io.BytesIO(data))
 
     def test_ppt_crypt_session_record_bounds(self):
         header = pack("<HHI", 0xF, 0x2F14, 4)

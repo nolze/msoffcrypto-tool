@@ -2,6 +2,7 @@ import base64
 import io
 import logging
 import zipfile
+from struct import error as StructError
 from struct import unpack
 from xml.dom.minidom import parseString
 from xml.parsers.expat import ExpatError
@@ -139,7 +140,7 @@ def _parse_agile_xml(data):
     return info
 
 
-def _parseinfo(ole):
+def _parseinfo_by_version(ole):
     versionMajor, versionMinor = unpack("<HH", ole.read(4))
     if versionMajor == 4 and versionMinor == 4:  # Agile
         return "agile", _parseinfo_agile(ole)
@@ -152,6 +153,13 @@ def _parseinfo(ole):
     raise exceptions.DecryptionError(
         "Unsupported EncryptionInfo version ({}:{})".format(versionMajor, versionMinor)
     )
+
+
+def _parseinfo(ole):
+    try:
+        return _parseinfo_by_version(ole)
+    except StructError as e:
+        raise exceptions.ParseError("Truncated EncryptionInfo stream") from e
 
 
 class OOXMLFile(base.BaseOfficeFile):
